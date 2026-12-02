@@ -13,6 +13,7 @@ import { encaminharChamado, tecnicosDaUnidade, destinoWhere } from '../services/
 import { filtroUnidadesDoUsuario, usuarioAtendeUnidade } from '../services/unidades'
 import { casaComEscopo, categoriaExigeLiberacao, clauseDeEscopo, liberouCategoria, temEscopo } from '../services/escopo'
 import { salvarAnexo, salvarAnexoComPath } from '../services/anexos'
+import { normalizarTipoLegado } from '../services/tipoLegado'
 import {
   avaliarRespostasFormulario,
   carregarCategoriaFormulario,
@@ -740,6 +741,13 @@ function derivarTipo(
 ): string {
   if (!nomeDaCategoria) return tipoDoCliente
   const primeira = aceitas.find((r) => !!r.resposta.trim())?.resposta.trim()
+  // Cliente sem `respostas` (formulário antigo) que já mandou o tipo no formato
+  // `<categoria> - <opção>`: a opção só existe no texto dele. Reduzir para o
+  // nome da categoria apagaria o "PortalNet" e o escopo deixaria de casar.
+  const doCliente = (tipoDoCliente || '').trim()
+  if (!primeira && doCliente.toUpperCase().startsWith(`${nomeDaCategoria} - `.toUpperCase())) {
+    return doCliente.slice(0, LIMITE_TIPO)
+  }
   const base = primeira ? `${nomeDaCategoria} - ${primeira}` : nomeDaCategoria
   return base.length > LIMITE_TIPO ? base.slice(0, LIMITE_TIPO) : base
 }
@@ -797,7 +805,10 @@ export async function criarChamadoPublic(req: Request, res: Response) {
 
     // O `tipo` é do servidor sempre que a categoria é reconhecida. O que o
     // portal mandou só entra quando não há categoria — cliente antigo.
-    const tipo = derivarTipo(validacao.nomeDaCategoria, validacao.aceitas, data.tipo)
+    const tipoDerivado = derivarTipo(validacao.nomeDaCategoria, validacao.aceitas, data.tipo)
+    const legado = data.categoriaChave ? null : normalizarTipoLegado(tipoDerivado)
+    const tipo = legado?.tipo ?? tipoDerivado
+    const categoriaChave = data.categoriaChave || legado?.categoriaChave || null
 
     const tecnicoSetor = getTecnicoSetor(data.unidade)
     const inventarioStatus = await getInventarioStatus(data.unidade)
@@ -870,7 +881,7 @@ export async function criarChamadoPublic(req: Request, res: Response) {
             anexoUrl: salvos[0]?.url ?? null,
             email: data.email || null,
             tecnicoSetor,
-            categoriaChave: data.categoriaChave || null,
+            categoriaChave,
             // `Prisma.DbNull` (e não `null`) porque coluna Json nullable em Prisma 5 exige o
   // marcador explícito para gravar NULL — é o que separa "sem formulário" de
   // "formulário em branco".
