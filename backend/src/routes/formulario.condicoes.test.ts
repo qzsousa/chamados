@@ -643,6 +643,21 @@ describe('POST /chamados com o formulário dinâmico', () => {
       expect(tipoGravado()).toBe('Sistemas')
     })
 
+    it('sem respostas, mantém a opção do tipo do cliente quando ele já vem com o nome da categoria', async () => {
+      const semPerguntas: CategoriaAvaliavel = {
+        chave: 'sistemas',
+        nome: 'Sistemas',
+        perguntas: []
+      }
+      vi.mocked(prisma.formularioCategoria.findFirst).mockResolvedValue(semPerguntas as any)
+
+      await request(app)
+        .post('/api/chamados')
+        .send({ ...PAYLOAD_BASE, categoriaChave: 'sistemas', tipo: 'Sistemas - PortalNet' })
+
+      expect(tipoGravado()).toBe('Sistemas - PortalNet')
+    })
+
     it('preserva o tipo do cliente quando não há categoriaChave (cliente antigo)', async () => {
       const res = await request(app)
         .post('/api/chamados')

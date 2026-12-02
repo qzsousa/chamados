@@ -160,6 +160,55 @@ describe('Chamados Routes', () => {
       expect(res.body.unidade).toBe('E.E. TESTE')
       expect(res.body.tecnicoSetor).toBe('TECNICO1')
     })
+
+    it('normaliza o tipo legado "Sistema - X" para a categoria atual', async () => {
+      vi.mocked(prisma.chamado.findFirst).mockResolvedValue(null)
+      vi.mocked(prisma.chamado.create).mockImplementation((async (args: any) => ({
+        id: 'chamado-1',
+        protocolo: 'CH-20240101-0001',
+        ...args.data,
+      })) as any)
+
+      const res = await request(app)
+        .post('/api/chamados')
+        .send({
+          unidade: 'E.E. TESTE',
+          solicitante: 'João',
+          tipo: 'Sistema - PortalNet',
+          descricao: 'Sistema: PortalNet | RG: 123',
+          urgencia: 'Alta',
+          email: 'solicitante@test.com'
+        })
+
+      expect(res.status).toBe(201)
+      const data = vi.mocked(prisma.chamado.create).mock.calls[0][0].data as any
+      expect(data.tipo).toBe('Sistemas - PortalNet')
+      expect(data.categoriaChave).toBe('sistemas')
+    })
+
+    it('não mexe em tipo que não é legado', async () => {
+      vi.mocked(prisma.chamado.findFirst).mockResolvedValue(null)
+      vi.mocked(prisma.chamado.create).mockImplementation((async (args: any) => ({
+        id: 'chamado-1',
+        protocolo: 'CH-20240101-0001',
+        ...args.data,
+      })) as any)
+
+      await request(app)
+        .post('/api/chamados')
+        .send({
+          unidade: 'E.E. TESTE',
+          solicitante: 'João',
+          tipo: 'Sistema (escolar, login, etc.)',
+          descricao: 'x',
+          urgencia: 'Alta',
+          email: 'solicitante@test.com'
+        })
+
+      const data = vi.mocked(prisma.chamado.create).mock.calls[0][0].data as any
+      expect(data.tipo).toBe('Sistema (escolar, login, etc.)')
+      expect(data.categoriaChave).toBeNull()
+    })
   })
 
   describe('GET /', () => {
