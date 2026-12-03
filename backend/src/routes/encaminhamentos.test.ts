@@ -113,7 +113,7 @@ describe('GET /chamados/encaminhar/tecnicos', () => {
     expect(res.body.data[0]).toEqual({ id: 'tec-1', nome: 'Carlos', email: 'c@sp.gov.br', filial: 'E.E. BELIZE' })
   })
 
-  it('com categoriaChave de liberação, só entra quem marcou no perfil', async () => {
+  it('com categoriaChave de liberação, devolve todos e marca quem liberou no perfil', async () => {
     vi.mocked(prisma.usuario.findMany).mockResolvedValue([
       { id: 'tec-1', nome: 'Da Sistemas', email: 'a@sp.gov.br', filial: 'URE', escopoTipos: ['sistemas::PortalNet'] },
       { id: 'tec-2', nome: 'Da Rede', email: 'b@sp.gov.br', filial: 'URE', escopoTipos: [] },
@@ -121,7 +121,10 @@ describe('GET /chamados/encaminhar/tecnicos', () => {
 
     const res = await request(createApp()).get('/api/chamados/encaminhar/tecnicos?categoriaChave=sistemas')
 
-    expect(res.body.data.map((t: any) => t.nome)).toEqual(['Da Sistemas'])
+    expect(res.body.data.map((t: any) => [t.nome, t.liberado])).toEqual([
+      ['Da Sistemas', true],
+      ['Da Rede', false],
+    ])
   })
 
   it('categoriaChave de categoria comum não filtra a lista', async () => {

@@ -248,6 +248,26 @@ describe('tecnicosDaUnidade — escopo de tipos', () => {
       expect(lista.map((t) => t.nome)).toEqual(['Da Sistemas'])
     })
 
+    it('"Sistemas - Outro" vai para o técnico da unidade, antes do especialista', async () => {
+      vi.mocked(prisma.usuario.findMany).mockResolvedValue([
+        DA_UNIDADE,
+        { ...DE_SISTEMAS, escopoTipos: ['sistemas::Outro'] },
+      ] as any)
+
+      const lista = await tecnicosDaUnidade('E.E. VILA BELA', { ...SISTEMAS, tipo: 'Sistemas - Outro' } as any)
+
+      expect(lista.map((t) => t.nome)).toEqual(['Da Unidade', 'Da Sistemas'])
+    })
+
+    it('encaminhamento manual aceita técnico sem a categoria liberada', async () => {
+      vi.mocked(prisma.usuario.findFirst).mockResolvedValue(DA_UNIDADE as any)
+
+      const r = await encaminharChamado(SISTEMAS as any, { modo: 'TECNICO', tecnicoId: 'tec-unidade', origem: 'Manual' })
+
+      expect(r.ok).toBe(true)
+      expect(r.tecnico?.nome).toBe('Da Unidade')
+    })
+
     it('ninguém liberado: a fila fica vazia e o motivo diz que é o perfil', async () => {
       vi.mocked(prisma.usuario.findMany).mockResolvedValue([DA_UNIDADE] as any)
 

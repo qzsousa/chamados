@@ -332,11 +332,28 @@ export async function chaveDaCategoria(chamado: {
   )
 }
 
+/**
+ * Subcategorias "Outro": a escola não achou o sistema na lista e o pedido
+ * costuma ser de atendimento geral (instalar programa, configurar máquina).
+ * Nelas a categoria deixa de exigir liberação e o chamado segue para o
+ * técnico da unidade, como nas categorias comuns.
+ */
+const SUBCATEGORIAS_ABERTAS = new Set(['OUTRO', 'OUTROS', 'OUTRA', 'OUTRAS'])
+
+/** O `tipo` é `<Categoria> - Outro`? */
+export function ehSubcategoriaAberta(tipo: string | null | undefined): boolean {
+  const t = normChave(tipo).replace(/\s+/g, ' ')
+  const idx = t.indexOf(' - ')
+  if (idx < 0) return false
+  return SUBCATEGORIAS_ABERTAS.has(t.slice(idx + 3).trim())
+}
+
 /** Este chamado está numa categoria que exige liberação no perfil do técnico? */
 export async function exigeLiberacao(chamado: {
   tipo?: string | null
   categoriaChave?: string | null
 }): Promise<boolean> {
+  if (ehSubcategoriaAberta(chamado.tipo)) return false
   return categoriaExigeLiberacao(await chaveDaCategoria(chamado))
 }
 

@@ -1111,12 +1111,9 @@ router.get('/filtros/tecnicos', authMiddleware, async (_req: AuthenticatedReques
  * ADMIN e TECNICO (ver `NIVEIS_DESTINO`). Fica ANTES de `/:id` para não ser
  * capturada pela rota de chamado por id.
  *
- * `?categoriaChave=` limita a lista aos técnicos liberados para aquela
- * categoria. Nas categorias com liberação (Sistemas e E-mail) é o perfil que
- * decide quem entra, e oferecer no select quem vai ser recusado no POST só
- * gera encaminhamento que volta como 422. Sem o parâmetro devolve a lista
- * inteira — é o que a tela de Regras de Encaminhamento usa para escolher o
- * técnico fixo de qualquer categoria.
+ * `?categoriaChave=` marca, nas categorias com liberação (Sistemas e E-mail),
+ * quem tem a categoria no perfil (`liberado`). Não filtra: o POST manual
+ * aceita qualquer técnico ativo.
  */
 router.get('/encaminhar/tecnicos', authMiddleware, requireRole('ADMIN', 'TECNICO'), async (req: AuthenticatedRequest, res) => {
   try {
@@ -1128,13 +1125,18 @@ router.get('/encaminhar/tecnicos', authMiddleware, requireRole('ADMIN', 'TECNICO
       orderBy: { nome: 'asc' },
     })
 
-    // A categoria só muda a lista quando exige liberação. `escopoTipos` não sai
-    // na resposta: é dado de configuração do perfil, não do chamado.
-    const elegiveis = categoriaExigeLiberacao(chave)
-      ? usuarios.filter((u) => liberouCategoria(u, chave))
-      : usuarios
-
-    const data = elegiveis.map(({ id, nome, email, filial }) => ({ id, nome, email, filial }))
+    // A lista vem sempre inteira: o encaminhamento manual aceita qualquer
+    // técnico ativo (corrige chamado aberto na categoria errada). Nas categorias
+    // com liberação, `liberado` diz quem tem a categoria no perfil, para a tela
+    // pôr essas pessoas primeiro. `escopoTipos` não sai na resposta.
+    const exige = categoriaExigeLiberacao(chave)
+    const data = usuarios.map((u) => ({
+      id: u.id,
+      nome: u.nome,
+      email: u.email,
+      filial: u.filial,
+      ...(exige ? { liberado: liberouCategoria(u, chave) } : {}),
+    }))
     return res.json({ data })
   } catch (err) {
     throw err

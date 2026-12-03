@@ -17,7 +17,7 @@ import { prisma } from '../config/prisma'
 import { normalizarNomeEscola } from './normalization'
 import { notificarUsuario } from './notificacoes'
 import { normalizarUnidade, unidadesDoUsuario, usuarioAtendeUnidade } from './unidades'
-import { exigeLiberacao, podeReceberChamado } from './escopo'
+import { ehSubcategoriaAberta, exigeLiberacao, podeReceberChamado } from './escopo'
 
 export type ModoEncaminhamento = 'UNIDADE' | 'TECNICO'
 
@@ -179,12 +179,16 @@ export async function tecnicosDaUnidade(
   if (!elegiveis.length) return []
   const abertos = await abertosPorTecnico(elegiveis.map((c) => c.nome))
 
+  // "<Categoria> - Outro" é atendimento geral: o técnico da unidade vem antes
+  // do especialista do tipo.
+  const unidadePrimeiro = ehSubcategoriaAberta(chamado?.tipo)
+
   return elegiveis
     .map((c) => ({
       destino: { id: c.id, nome: c.nome, email: c.email, filial: c.filial, abertos: abertos.get(c.nome) ?? 0 },
       // Atende pelo tipo vem antes do técnico da unidade; entre os da unidade,
       // a casa exata vem antes da casa por escola irmã.
-      faixa: c.porEscopo ? 0 : c.exata ? 1 : 2,
+      faixa: c.porEscopo ? (unidadePrimeiro ? 3 : 0) : c.exata ? 1 : 2,
       createdAt: c.createdAt,
     }))
     .sort((a, b) => {
@@ -211,24 +215,28 @@ export async function tecnicosDaUnidade(
 async function tecnicoFixo(
   tecnicoId: string,
   chamado?: ChamadoParaEncaminhar | null,
+  manual = false,
 ): Promise<TecnicoDestino | null> {
   const u = await prisma.usuario.findFirst({
     where: { id: tecnicoId, ...destinoWhere },
     select: { id: true, nome: true, email: true, filial: true, escopoTipos: true },
   })
   if (!u) return null
-  if (chamado && !(await podeReceberChamado(chamado, u))) return null
+  // Encaminhamento manual é escolha de quem está olhando o chamado: corrige o
+  // chamado aberto na categoria errada (ex.: "Sistemas" que era instalação de
+  // programa) sem exigir a categoria liberada no perfil do técnico.
+  if (!manual && chamado && !(await podeReceberChamado(chamado, u))) return null
   return { id: u.id, nome: u.nome, email: u.email, filial: u.filial, abertos: 0 }
 }
 
 /** Resolve o técnico de destino conforme a regra/modo informado. */
 export async function resolverTecnico(
   unidade: string,
-  opcoes: { modo: ModoEncaminhamento; tecnicoId?: string | null },
+  opcoes: { modo: ModoEncaminhamento; tecnicoId?: string | null; manual?: boolean },
   chamado?: ChamadoParaEncaminhar | null,
 ): Promise<TecnicoDestino | null> {
   if (opcoes.modo === 'TECNICO' && opcoes.tecnicoId) {
-    return tecnicoFixo(opcoes.tecnicoId, chamado)
+    return tecnicoFixo(opcoes.tecnicoId, chamado, opcoes.manual)
   }
   const [primeiro] = await tecnicosDaUnidade(unidade, chamado)
   return primeiro ?? null
@@ -257,8 +265,8 @@ export async function encaminharChamado(
     autor?: string
   } = { modo: 'UNIDADE' },
 ): Promise<ResultadoEncaminhamento> {
-  const tecnico = await resolverTecnico(chamado.unidade, opcoes, chamado)
   const origem = opcoes.origem ?? 'Automático'
+  const tecnico = await resolverTecnico(chamado.unidade, { ...opcoes, manual: origem === 'Manual' }, chamado)
 
   if (!tecnico) {
     // O motivo vai para o histórico e é lido pelo ADMIN que vai configurar a
