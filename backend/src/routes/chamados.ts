@@ -421,18 +421,49 @@ function getTecnicoSetor(unidade: string): string {
  * destes tipos, de QUALQUER escola — a trava de unidade não vale para ele. Sem
  * escopo, a regra é a de sempre, só por unidade. Ver `services/escopo.ts`.
  *
+ * O responsável gravado vale ANTES do escopo: o chamado encaminhado para o
+ * técnico é dele mesmo fora dos tipos que ele atende (ex.: um chamado de
+ * Sistemas encaminhado manualmente a quem só tem Rede no perfil). Sem isso
+ * ele aceitava, mas não abria nem respondia o chamado (issue #5).
+ *
  * É `async` por causa dessa segunda consulta; quem chama em laço deve usar
  * `filtrarPorEscopo`, que resolve os nomes das categorias uma vez só.
  */
 async function tecnicoAtende(
-  chamado: { unidade: string; responsavel: string | null; tipo?: string | null; categoriaChave?: string | null },
+  chamado: {
+    unidade: string
+    responsavel: string | null
+    responsavelId?: string | null
+    tipo?: string | null
+    categoriaChave?: string | null
+  },
   user: AuthenticatedRequest['userRecord'],
 ): Promise<boolean> {
   if (!user) return false
+  if (tecnicoEhResponsavel(chamado, user)) return true
   if (temEscopo(user)) return casaComEscopo(chamado, user)
   if (user.nivel !== 'TECNICO') return false
-  if (chamado.responsavel && chamado.responsavel === user.nome) return true
   return usuarioAtendeUnidade(user.filial, chamado.unidade)
+}
+
+/**
+ * O técnico logado é o responsável gravado no chamado, pelo id ou pelo nome
+ * (chamados antigos e encaminhamentos feitos antes do `responsavelId`).
+ */
+function tecnicoEhResponsavel(
+  chamado: { responsavel?: string | null; responsavelId?: string | null },
+  user: AuthenticatedRequest['userRecord'],
+): boolean {
+  if (!user || user.nivel !== 'TECNICO') return false
+  if (chamado.responsavelId && chamado.responsavelId === user.id) return true
+  return !!chamado.responsavel && chamado.responsavel === user.nome
+}
+
+/**
+ * Cláusula Prisma equivalente a `tecnicoEhResponsavel`, para a listagem.
+ */
+function clauseDoResponsavel(user: NonNullable<AuthenticatedRequest['userRecord']>): Prisma.ChamadoWhereInput[] {
+  return [{ responsavelId: user.id }, { responsavel: user.nome }]
 }
 
 /**
@@ -971,7 +1002,11 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res) => {
         // não condições cumulativas.
         const restricao = await clauseDeEscopo(req.userRecord.escopoTipos)
         if (restricao) {
-          where.AND = [...(where.AND || []), restricao]
+          // O técnico continua vendo o que foi encaminhado a ele, mesmo fora do escopo.
+          const visivel = req.userRecord.nivel === 'TECNICO'
+            ? { OR: [restricao, ...clauseDoResponsavel(req.userRecord)] }
+            : restricao
+          where.AND = [...(where.AND || []), visivel]
         }
       } else if (req.userRecord.nivel !== 'ADMIN') {
         if (req.userRecord.nivel === 'TECNICO') {
@@ -1229,7 +1264,7 @@ router.get('/:id', authMiddleware, async (req: AuthenticatedRequest, res) => {
 
     if (req.userRecord) {
       const canAccess = temEscopo(req.userRecord)
-        ? (await casaComEscopo(chamado, req.userRecord))
+        ? (await tecnicoAtende(chamado, req.userRecord))
         : req.userRecord.nivel === 'ADMIN'
           ? true
           : (await tecnicoAtende(chamado, req.userRecord)) ||
@@ -1260,7 +1295,7 @@ router.patch('/:id/status', authMiddleware, requireRole('ADMIN', 'TECNICO', 'GES
 
     if (req.userRecord) {
       const canUpdate = temEscopo(req.userRecord)
-        ? (await casaComEscopo(chamado, req.userRecord))
+        ? (await tecnicoAtende(chamado, req.userRecord))
         : req.userRecord.nivel === 'ADMIN'
           ? true
           : (await tecnicoAtende(chamado, req.userRecord)) ||
