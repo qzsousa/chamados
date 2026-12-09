@@ -434,13 +434,83 @@ describe('Chamados Routes', () => {
       const where = await whereDaListagem()
 
       // Sem `OR` de unidade: a trava de escola não vale para quem tem escopo.
+      // O responsável gravado entra como alternativa ao escopo (issue #5).
       expect(where.OR).toBeUndefined()
       expect(where.AND).toEqual([
         { OR: [
-          { OR: [{ tipo: { equals: 'Sistemas - PortalNet', mode: 'insensitive' } }, { tipo: { startsWith: 'Sistemas - PortalNet - ', mode: 'insensitive' } }] },
-          { OR: [{ tipo: { equals: 'Sistemas - SEI', mode: 'insensitive' } }, { tipo: { startsWith: 'Sistemas - SEI - ', mode: 'insensitive' } }] },
+          { OR: [
+            { OR: [{ tipo: { equals: 'Sistemas - PortalNet', mode: 'insensitive' } }, { tipo: { startsWith: 'Sistemas - PortalNet - ', mode: 'insensitive' } }] },
+            { OR: [{ tipo: { equals: 'Sistemas - SEI', mode: 'insensitive' } }, { tipo: { startsWith: 'Sistemas - SEI - ', mode: 'insensitive' } }] },
+          ] },
+          { responsavelId: 'user-1' },
+          { responsavel: 'Test User' },
         ] },
       ])
+    })
+
+    describe('chamado encaminhado ao técnico fora do escopo (issue #5)', () => {
+      function chamadoForaDoEscopo(extra: Record<string, unknown>) {
+        return {
+          id: CUID_1,
+          protocolo: 'CH-20240101-0003',
+          unidade: 'E.E. DE OUTRA CIDADE',
+          solicitante: 'João',
+          tipo: 'Sistemas - PortalNet',
+          categoriaChave: 'sistemas',
+          descricao: 'x',
+          urgencia: 'Alta',
+          status: 'ENCAMINHADO',
+          responsavel: null,
+          responsavelId: null,
+          ultimaAtualizacao: new Date(),
+          historico: null,
+          excluido: false,
+          ...extra,
+        } as any
+      }
+
+      it('detalhe abre quando o técnico é o responsável pelo id', async () => {
+        comEscopo('rede::Lentidão')
+        vi.mocked(prisma.chamado.findUnique).mockResolvedValue(
+          chamadoForaDoEscopo({ responsavel: 'Test User', responsavelId: 'user-1' }),
+        )
+
+        const res = await request(app).get(`/api/chamados/${CUID_1}`)
+
+        expect(res.status).toBe(200)
+      })
+
+      it('detalhe continua 403 quando o responsável é outro técnico', async () => {
+        comEscopo('rede::Lentidão')
+        vi.mocked(prisma.chamado.findUnique).mockResolvedValue(
+          chamadoForaDoEscopo({ responsavel: 'Outro', responsavelId: 'user-2' }),
+        )
+
+        const res = await request(app).get(`/api/chamados/${CUID_1}`)
+
+        expect(res.status).toBe(403)
+      })
+
+      it('responder é permitido ao responsável, inclusive pelo nome em chamado antigo', async () => {
+        comEscopo('rede::Lentidão')
+        vi.mocked(prisma.chamado.findUnique).mockResolvedValue(
+          chamadoForaDoEscopo({ responsavel: 'Test User', responsavelId: null }),
+        )
+        vi.mocked(prisma.chamado.update).mockResolvedValue({ id: CUID_1 } as any)
+
+        const res = await request(app).post(`/api/chamados/${CUID_1}/resposta`).send({ texto: 'oi' })
+
+        expect(res.status, JSON.stringify(res.body)).toBe(200)
+      })
+
+      it('ADMIN com escopo não ganha a alternativa do responsável na listagem', async () => {
+        Object.assign(usuario, { nivel: 'ADMIN' })
+        comEscopo('sistemas::SEI')
+
+        const where = await whereDaListagem()
+
+        expect(JSON.stringify(where.AND)).not.toContain('responsavel')
+      })
     })
 
     it('escopo convive com o filtro de categoria (os dois vão em AND)', async () => {
