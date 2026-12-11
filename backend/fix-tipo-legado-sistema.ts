@@ -5,6 +5,7 @@
  * ("Sistema - PortalNet", sem `categoriaChave`) para o formato atual
  * ("Sistemas - PortalNet", `categoriaChave = 'sistemas'`). Sem isso eles não
  * casam com o escopo `sistemas::PortalNet` nem com o filtro "Sistemas".
+ * O mesmo vale para "Equip. - Wi-Fi" -> "Equipamento - Wi-Fi" (`equipamento`).
  *
  * Uso:
  *   npx tsx fix-tipo-legado-sistema.ts          -> dry-run (só mostra)
@@ -19,7 +20,12 @@ const aplicar = process.argv.includes('--apply')
 
 async function main() {
   const candidatos = await prisma.chamado.findMany({
-    where: { tipo: { startsWith: 'Sistema', mode: 'insensitive' } },
+    where: {
+      OR: [
+        { tipo: { startsWith: 'Sistema', mode: 'insensitive' } },
+        { tipo: { startsWith: 'Equip.', mode: 'insensitive' } },
+      ],
+    },
     select: { id: true, protocolo: true, tipo: true, categoriaChave: true, status: true, excluido: true, historico: true },
     orderBy: { timestamp: 'asc' },
   })
