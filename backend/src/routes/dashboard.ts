@@ -6,6 +6,7 @@ import { normalizarNomeEscola, normalizarTexto, getMapaTecnicos, getEmailsContat
 import { getMapaInventario } from '../services/migration'
 import { resumoAvaliacoes } from '../services/avaliacoes'
 import { filtroUnidadesDoUsuario } from '../services/unidades'
+import { carregarTecnicosCadastro, tecnicoDaEscolaNoCadastro } from '../services/tecnicoEscola'
 import { clauseDeEscopo, temEscopo } from '../services/escopo'
 
 /**
@@ -112,12 +113,14 @@ async function getDashboardData(filtroFilial?: string, filtroNivel?: string, esc
 
   const mapaTecnicos = getMapaTecnicos()
   const mapaInventario = await getMapaInventario()
+  // Técnico da escola: cadastro de usuários primeiro (issue #7).
+  const tecnicosCadastro = await carregarTecnicosCadastro()
 
   const enriched = chamados.map(c => {
     const escolaNorm = normalizarNomeEscola(c.unidade)
     return {
       ...c,
-      tecnicoSetor: c.tecnicoSetor || mapaTecnicos[escolaNorm] || '',
+      tecnicoSetor: tecnicoDaEscolaNoCadastro(c.unidade, tecnicosCadastro) || c.tecnicoSetor || mapaTecnicos[escolaNorm] || '',
       inventarioStatus: c.inventarioStatus || mapaInventario[escolaNorm] || null,
       emailsContato: getEmailsContato(c.unidade)
     }
