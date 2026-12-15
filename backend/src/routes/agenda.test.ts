@@ -21,6 +21,8 @@ vi.mock('../config/prisma', () => ({
   prisma: {
     atribuicaoAgenda: {
       findMany: vi.fn(),
+      // O POST conta as atribuições do técnico no dia para marcar a principal.
+      count: vi.fn(),
       create: vi.fn(),
       delete: vi.fn()
     },
