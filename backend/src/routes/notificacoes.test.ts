@@ -14,6 +14,9 @@ vi.mock('../config/prisma', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn()
+    },
+    dispositivoPush: {
+      upsert: vi.fn()
     }
   }
 }))
@@ -93,6 +96,60 @@ describe('Notificações Routes', () => {
       expect(res.status).toBe(200)
       const where = vi.mocked(prisma.notificacao.findMany).mock.calls[0][0]?.where as any
       expect(JSON.stringify(where)).toContain('"usuarioId":null')
+    })
+  })
+  describe('POST /dispositivos', () => {
+    const tokenValido = 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]'
+
+    it('registra o aparelho do usuário logado (upsert pelo token)', async () => {
+      vi.mocked(prisma.dispositivoPush.upsert).mockResolvedValue({ id: 'd1', plataforma: 'android', atualizadoEm: new Date() } as never)
+
+      const res = await request(app)
+        .post('/api/notificacoes/dispositivos')
+        .send({ token: tokenValido, plataforma: 'android' })
+
+      expect(res.status).toBe(200)
+      expect(res.body.id).toBe('d1')
+      expect(prisma.dispositivoPush.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { token: tokenValido },
+          create: { token: tokenValido, plataforma: 'android', usuarioId: 'user-1' },
+          // Mesmo token com outra pessoa logada: o aparelho passa a ser dela.
+          update: { plataforma: 'android', usuarioId: 'user-1' },
+        })
+      )
+    })
+
+    it('aceita o formato novo ExpoPushToken[...]', async () => {
+      vi.mocked(prisma.dispositivoPush.upsert).mockResolvedValue({ id: 'd2' } as never)
+
+      const res = await request(app)
+        .post('/api/notificacoes/dispositivos')
+        .send({ token: 'ExpoPushToken[abc]', plataforma: 'ios' })
+
+      expect(res.status).toBe(200)
+    })
+
+    it('não devolve o token nem o usuário na resposta', async () => {
+      vi.mocked(prisma.dispositivoPush.upsert).mockResolvedValue({ id: 'd1' } as never)
+
+      await request(app).post('/api/notificacoes/dispositivos').send({ token: tokenValido, plataforma: 'ios' })
+
+      const args = vi.mocked(prisma.dispositivoPush.upsert).mock.calls[0][0]
+      expect(args.select).toEqual({ id: true, plataforma: true, atualizadoEm: true })
+    })
+
+    it.each([
+      ['token fora do formato Expo', { token: 'fcm-token-qualquer', plataforma: 'android' }],
+      ['token vazio', { token: '', plataforma: 'android' }],
+      ['plataforma desconhecida', { token: 'ExponentPushToken[abc]', plataforma: 'web' }],
+      ['corpo vazio', {}],
+    ])('400 para %s', async (_caso, corpo) => {
+      const res = await request(app).post('/api/notificacoes/dispositivos').send(corpo)
+
+      expect(res.status).toBe(400)
+      expect(res.body.error).toBe('VALIDATION_ERROR')
+      expect(prisma.dispositivoPush.upsert).not.toHaveBeenCalled()
     })
   })
 })

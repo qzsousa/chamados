@@ -236,11 +236,20 @@ router.post('/refresh', async (req, res) => {
 router.post('/logout', authMiddleware, async (req: AuthenticatedRequest, res) => {
   try {
     if (req.user) {
-      const refreshToken = req.cookies?.refreshToken
+      // O portal manda o refresh token no cookie; o app Rondo, que não usa
+      // cookie, manda no corpo. O cookie tem prioridade, como no /refresh.
+      const doCorpo = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined
+      const refreshToken = req.cookies?.refreshToken || doCorpo
       if (refreshToken) {
         const tokenHash = hashToken(refreshToken)
         await prisma.refreshToken.deleteMany({
           where: { tokenHash, usuarioId: req.user.sub }
+        })
+      }
+      // Quem sai do app deixa de receber push naquele aparelho.
+      if (typeof req.body?.pushToken === 'string' && req.body.pushToken) {
+        await prisma.dispositivoPush.deleteMany({
+          where: { token: req.body.pushToken, usuarioId: req.user.sub }
         })
       }
     }

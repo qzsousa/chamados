@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma'
+import { notificarPorPush } from './push'
 
 type TipoNotificacao =
   | 'CHAMADO_NOVO'
@@ -9,20 +10,32 @@ type TipoNotificacao =
   | 'CHAMADO_APROVADO'
   | 'ERRO_SISTEMA'
 
+/**
+ * O push sai depois que o aviso está gravado e não é aguardado: a requisição
+ * que gerou o aviso não espera a Expo. `notificarPorPush` já não lança; o
+ * `.catch` é a segunda trava, porque uma rejeição solta derrubaria o processo.
+ */
+function dispararPush(destino: Parameters<typeof notificarPorPush>[0], titulo: string, mensagem: string, link?: string) {
+  notificarPorPush(destino, { titulo, mensagem, link }).catch(() => {})
+}
+
 /** Notificação para todos os ADMINs (usuarioId = null). */
 export async function notificarAdmins(tipo: TipoNotificacao, titulo: string, mensagem: string, link?: string): Promise<void> {
   await prisma.notificacao.create({ data: { tipo, titulo, mensagem, link } })
+  dispararPush({ admins: true }, titulo, mensagem, link)
 }
 
 /** Notificação para os usuários (gestor/visualizador) de uma unidade. */
 export async function notificarUnidade(filial: string, tipo: TipoNotificacao, titulo: string, mensagem: string, link?: string): Promise<void> {
   if (!filial) return
   await prisma.notificacao.create({ data: { filial, tipo, titulo, mensagem, link } })
+  dispararPush({ filial }, titulo, mensagem, link)
 }
 
 /** Notificação para um usuário específico. */
 export async function notificarUsuario(usuarioId: string, tipo: TipoNotificacao, titulo: string, mensagem: string, link?: string): Promise<void> {
   await prisma.notificacao.create({ data: { usuarioId, tipo, titulo, mensagem, link } })
+  dispararPush({ usuarioId }, titulo, mensagem, link)
 }
 
 /**

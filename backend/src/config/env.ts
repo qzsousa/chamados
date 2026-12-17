@@ -33,6 +33,10 @@ const envSchema = z.object({
   BREVO_API_KEY: z.string().optional(),
   BREVO_SENDER_EMAIL: z.string().optional(),
 
+  // Push do app Rondo. Opcional: só é exigido se o projeto Expo ativar
+  // "Enhanced Security for Push Notifications".
+  EXPO_ACCESS_TOKEN: z.string().optional(),
+
   // Sync de usuários para o SCE (sistema de equipamentos)
   SCE_API_URL: z.string().url().optional(),
   SCE_SYNC_KEY: z.string().optional(),
