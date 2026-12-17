@@ -4,6 +4,15 @@ import { authMiddleware, AuthenticatedRequest, requireRole } from '../middleware
 
 const router = Router()
 
+// ADMIN e TECNICO acompanham o levantamento inteiro; os demais perfis só veem o que registraram
+function podeVerTodas(req: AuthenticatedRequest): boolean {
+  return !req.userRecord || req.userRecord.nivel === 'ADMIN' || req.userRecord.nivel === 'TECNICO'
+}
+
+function ehAdmin(req: AuthenticatedRequest): boolean {
+  return !req.userRecord || req.userRecord.nivel === 'ADMIN'
+}
+
 function txt(x: unknown): string {
   return x === null || x === undefined ? '' : String(x).trim()
 }
@@ -87,6 +96,7 @@ router.post('/', authMiddleware, async (req: AuthenticatedRequest, res) => {
   } catch (e: any) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', message: e?.message || 'Dados inválidos.' })
   }
+  if (!ehAdmin(req)) n.tecnico = req.userRecord!.nome
 
   const visita = await prisma.visitaWifi.create({
     data: {
@@ -129,9 +139,7 @@ router.post('/', authMiddleware, async (req: AuthenticatedRequest, res) => {
 })
 
 router.get('/', authMiddleware, async (req: AuthenticatedRequest, res) => {
-  const where = req.userRecord && req.userRecord.nivel !== 'ADMIN'
-    ? { tecnico: req.userRecord.nome }
-    : {}
+  const where = podeVerTodas(req) ? {} : { tecnico: req.userRecord!.nome }
   const visitas = await prisma.visitaWifi.findMany({
     where,
     include: { aps: true, salasSem: true },
@@ -157,8 +165,8 @@ router.put('/:id', authMiddleware, async (req: AuthenticatedRequest, res) => {
   const id = req.params.id
   const existente = await prisma.visitaWifi.findUnique({ where: { id } })
   if (!existente) return res.status(404).json({ error: 'NOT_FOUND', message: 'Visita não encontrada.' })
-  if (req.userRecord && req.userRecord.nivel !== 'ADMIN' && existente.tecnico !== req.userRecord.nome) {
-    return res.status(403).json({ error: 'FORBIDDEN', message: 'Sem permissão para editar esta visita.' })
+  if (!ehAdmin(req) && existente.tecnico !== req.userRecord!.nome) {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'Você só pode editar levantamentos feitos por você.' })
   }
 
   const payload = req.body || {}
@@ -168,6 +176,7 @@ router.put('/:id', authMiddleware, async (req: AuthenticatedRequest, res) => {
   } catch (e: any) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', message: e?.message || 'Dados inválidos.' })
   }
+  if (!ehAdmin(req)) n.tecnico = req.userRecord!.nome
 
   await prisma.$transaction(async (tx) => {
     await tx.apWifi.deleteMany({ where: { visitaId: id } })
