@@ -19,6 +19,9 @@ vi.mock('../config/prisma', () => ({
       findFirst: vi.fn(),
       delete: vi.fn(),
       deleteMany: vi.fn()
+    },
+    dispositivoPush: {
+      deleteMany: vi.fn()
     }
   }
 }))
@@ -309,6 +312,81 @@ describe('Auth Routes', () => {
       expect(res.status).toBe(200)
       expect(res.body.success).toBe(true)
       expect(res.headers['set-cookie'][0]).toContain('Max-Age=0')
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { tokenHash: hashToken('refresh-token-user-1'), usuarioId: 'user-1' }
+      })
+    })
+
+    it('invalida a sessão do app pelo refresh token no corpo (sem cookie)', async () => {
+      vi.mocked(prisma.refreshToken.deleteMany).mockResolvedValue({ count: 1 })
+
+      const res = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', 'Bearer access-token-user-1')
+        .send({ refreshToken: 'refresh-do-app' })
+
+      expect(res.status).toBe(200)
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { tokenHash: hashToken('refresh-do-app'), usuarioId: 'user-1' }
+      })
+    })
+
+    it('com cookie e corpo, invalida o do cookie (comportamento do portal)', async () => {
+      vi.mocked(prisma.refreshToken.deleteMany).mockResolvedValue({ count: 1 })
+
+      await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', 'Bearer access-token-user-1')
+        .set('Cookie', ['refreshToken=refresh-do-cookie'])
+        .send({ refreshToken: 'refresh-do-corpo' })
+
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledTimes(1)
+      expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+        where: { tokenHash: hashToken('refresh-do-cookie'), usuarioId: 'user-1' }
+      })
+    })
+
+    it('sem refresh token em lugar nenhum, só limpa o cookie', async () => {
+      const res = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', 'Bearer access-token-user-1')
+
+      expect(res.status).toBe(200)
+      expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled()
+      expect(prisma.dispositivoPush.deleteMany).not.toHaveBeenCalled()
+    })
+
+    it('ignora refreshToken do corpo que não é texto', async () => {
+      const res = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', 'Bearer access-token-user-1')
+        .send({ refreshToken: { $ne: null } })
+
+      expect(res.status).toBe(200)
+      expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled()
+    })
+
+    it('remove o aparelho do push quando o app manda o pushToken', async () => {
+      vi.mocked(prisma.refreshToken.deleteMany).mockResolvedValue({ count: 1 })
+      vi.mocked(prisma.dispositivoPush.deleteMany).mockResolvedValue({ count: 1 })
+
+      const res = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', 'Bearer access-token-user-1')
+        .send({ refreshToken: 'refresh-do-app', pushToken: 'ExponentPushToken[abc]' })
+
+      expect(res.status).toBe(200)
+      // Só o aparelho DESTE usuário: um token alheio no corpo não apaga nada de outra pessoa.
+      expect(prisma.dispositivoPush.deleteMany).toHaveBeenCalledWith({
+        where: { token: 'ExponentPushToken[abc]', usuarioId: 'user-1' }
+      })
+    })
+
+    it('exige autenticação', async () => {
+      const res = await request(app).post('/api/auth/logout').send({ refreshToken: 'x' })
+
+      expect(res.status).toBe(401)
+      expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled()
     })
   })
 

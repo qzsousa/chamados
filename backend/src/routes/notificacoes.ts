@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { prisma } from '../config/prisma'
 import { authMiddleware, attachUserRecord, requireRole, AuthenticatedRequest } from '../middleware/auth'
 import { unidadesDoUsuario, normalizarUnidade, usuarioAtendeUnidade } from '../services/unidades'
@@ -76,6 +77,32 @@ router.post('/:id/lida', authMiddleware, attachUserRecord, async (req: Authentic
 
   const updated = await prisma.notificacao.update({ where: { id: notif.id }, data: { lida: true } })
   return res.json(updated)
+})
+
+/** Formato do token que a Expo entrega ao app: `ExponentPushToken[...]`. */
+const RegistrarDispositivoSchema = z.object({
+  token: z.string().regex(/^Expo(nent)?PushToken\[[^\]]+\]$/, 'Token Expo inválido').max(200),
+  plataforma: z.enum(['ios', 'android']),
+})
+
+/**
+ * Registra (ou atualiza) o aparelho do app Rondo para receber push. O token é
+ * único: se outra pessoa entrar no mesmo celular, o aparelho passa a ser dela.
+ */
+router.post('/dispositivos', authMiddleware, async (req: AuthenticatedRequest, res) => {
+  const parsed = RegistrarDispositivoSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Dados inválidos', details: parsed.error.flatten().fieldErrors })
+  }
+  const usuarioId = req.user!.sub
+  const { token, plataforma } = parsed.data
+  const dispositivo = await prisma.dispositivoPush.upsert({
+    where: { token },
+    create: { token, plataforma, usuarioId },
+    update: { plataforma, usuarioId },
+    select: { id: true, plataforma: true, atualizadoEm: true },
+  })
+  return res.json(dispositivo)
 })
 
 router.post('/ler-todas', authMiddleware, attachUserRecord, async (req: AuthenticatedRequest, res) => {

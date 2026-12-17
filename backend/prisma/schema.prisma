@@ -57,6 +57,7 @@ model Usuario {
   tutorialComentarios           TutorialComentario[]
   tutorialComentarioCurtidas    TutorialComentarioCurtida[]
   chatIaConversas              ChatIaConversa[]
+  dispositivosPush             DispositivoPush[]
 
 
   @@index([email])
@@ -375,6 +376,20 @@ model RefreshToken {
 
   @@index([usuarioId])
   @@index([expiraEm])
+}
+
+/// Aparelho que recebe push do app Rondo (Expo). O token é único: se outra
+/// pessoa entrar no mesmo celular, o registro passa para ela.
+model DispositivoPush {
+  id           String   @id @default(cuid())
+  usuarioId    String
+  usuario      Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  plataforma   String   // ios | android
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([usuarioId])
 }
 
 /// Código de 6 dígitos enviado por e-mail para provar a posse da caixa postal
