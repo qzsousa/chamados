@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../config/prisma'
 import { authMiddleware, attachUserRecord, requireRole, AuthenticatedRequest } from '../middleware/auth'
-import { unidadesDoUsuario, normalizarUnidade, usuarioAtendeUnidade } from '../services/unidades'
+import { unidadesDoUsuario, trechosDaUnidade, usuarioAtendeUnidade } from '../services/unidades'
 import { temEscopo } from '../services/escopo'
 
 const router = Router()
@@ -17,7 +17,9 @@ function filtroNotificacoesDaFilial(filial: string | null | undefined) {
   const unidades = unidadesDoUsuario(filial)
   if (!unidades.length) return { OR: [{ filial: { equals: '__sem_unidades__' } }] }
   return {
-    OR: unidades.map((u) => ({ filial: { contains: normalizarUnidade(u) || u, mode: 'insensitive' as const } })),
+    OR: unidades.flatMap((u) =>
+      trechosDaUnidade(u).map((trecho) => ({ filial: { contains: trecho, mode: 'insensitive' as const } })),
+    ),
   }
 }
 
