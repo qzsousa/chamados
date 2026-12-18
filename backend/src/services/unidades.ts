@@ -40,6 +40,27 @@ export function normalizarUnidade(valor: string | null | undefined): string {
   return n
 }
 
+/**
+ * Trechos que o `contains` do Prisma procura para achar os registros de uma unidade.
+ *
+ * O `ILIKE` do Postgres ignora maiúsculas, mas NÃO ignora acento nem
+ * pontuação. Procurar só a forma normalizada ("ANDRE NUNES JUNIOR") deixava de
+ * fora tudo o que foi gravado com o nome padronizado ("E.E. ANDRÉ NUNES
+ * JUNIOR", "... JOBIM - TOM JOBIM") — em produção eram 274 de 966 chamados, que
+ * sumiam da lista, do painel e da agenda do técnico. Vão as duas formas: a
+ * normalizada e a escrita como no cadastro (sem "E.E." e sem honorífico).
+ */
+export function trechosDaUnidade(valor: string): string[] {
+  const escrita = String(valor || '')
+    .toUpperCase()
+    .replace(/^E\.?E\.?\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/([\s,.]+(PROF(A)?|DR(A)?|DEPUTAD[OA]|PRESIDENTE|MAESTRO)\.?)+\s*$/, '')
+    .trim()
+  return [...new Set([normalizarUnidade(valor) || valor, escrita].filter(Boolean))]
+}
+
 /** Lista de unidades do usuário (filial única vira lista de um item). */
 export function unidadesDoUsuario(filial: string | null | undefined): string[] {
   const bruto = String(filial || '')
@@ -82,6 +103,8 @@ export function filtroUnidadesDoUsuario(filial: string | null | undefined) {
   const unidades = unidadesDoUsuario(filial)
   if (!unidades.length) return { OR: [{ unidade: { equals: '__sem_unidades__' } }] }
   return {
-    OR: unidades.map((u) => ({ unidade: { contains: normalizarUnidade(u) || u, mode: 'insensitive' as const } })),
+    OR: unidades.flatMap((u) =>
+      trechosDaUnidade(u).map((trecho) => ({ unidade: { contains: trecho, mode: 'insensitive' as const } })),
+    ),
   }
 }

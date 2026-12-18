@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   filtroUnidadesDoUsuario,
   normalizarUnidade,
+  trechosDaUnidade,
   unidadesDoUsuario,
   usuarioAtendeUnidade,
 } from './unidades'
@@ -112,5 +113,33 @@ describe('filtroUnidadesDoUsuario', () => {
   it('usuário sem unidades não devolve filtro vazio (Listar tudo!)', () => {
     const filtro = filtroUnidadesDoUsuario('')
     expect(filtro.OR).toHaveLength(1)
+  })
+
+  it('escola com acento: procura também a grafia do cadastro (o ILIKE não ignora acento)', () => {
+    const filtro = filtroUnidadesDoUsuario('E.E. ANDRÉ NUNES JUNIOR')
+    const trechos = filtro.OR.map((c: any) => c.unidade.contains)
+    expect(trechos).toEqual(['ANDRE NUNES JUNIOR', 'ANDRÉ NUNES JUNIOR'])
+  })
+
+  it('escola com hífen no nome: mantém a pontuação na grafia do cadastro', () => {
+    const trechos = filtroUnidadesDoUsuario('E.E. ANTONIO CARLOS BRASILEIRO DE ALMEIDA JOBIM - TOM JOBIM').OR.map(
+      (c: any) => c.unidade.contains,
+    )
+    expect(trechos).toContain('ANTONIO CARLOS BRASILEIRO DE ALMEIDA JOBIM - TOM JOBIM')
+  })
+})
+
+describe('trechosDaUnidade', () => {
+  it('nome sem acento nem pontuação vira um trecho só', () => {
+    expect(trechosDaUnidade('E.E. BELIZE')).toEqual(['BELIZE'])
+  })
+
+  it('honorífico no fim sai das duas formas', () => {
+    expect(trechosDaUnidade('E.E. BRENO ROSSI, MAESTRO')).toEqual(['BRENO ROSSI'])
+    expect(trechosDaUnidade('E.E. JOÃO CASTELLANO PROF')).toEqual(['JOAO CASTELLANO', 'JOÃO CASTELLANO'])
+  })
+
+  it('minúsculas viram maiúsculas, com o acento preservado', () => {
+    expect(trechosDaUnidade('e.e. Anísio Teixeira')).toEqual(['ANISIO TEIXEIRA', 'ANÍSIO TEIXEIRA'])
   })
 })
