@@ -220,6 +220,11 @@ export async function migrateInventario(sheets: any) {
     for (const c of chaves) if (!escolasMap.has(c)) escolasMap.set(c, e.id)
   }
 
+  // O que foi lançado pela aba de inventário do portal prevalece sobre a planilha.
+  const lancadosNoPortal = new Set(
+    (await prisma.inventario.findMany({ where: { origem: 'PORTAL' }, select: { escolaId: true } })).map(i => i.escolaId)
+  )
+
   let atualizados = 0
   for (const row of rows.slice(1)) {
     const escolaNome = String(row[idxEscola] || '').trim()
@@ -239,7 +244,7 @@ export async function migrateInventario(sheets: any) {
       if (escolasMap.has(c)) { escolaId = escolasMap.get(c)!; break }
     }
 
-    if (!escolaId) continue
+    if (!escolaId || lancadosNoPortal.has(escolaId)) continue
 
     await prisma.inventario.upsert({
       where: { escolaId },

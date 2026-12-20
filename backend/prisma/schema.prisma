@@ -290,6 +290,11 @@ model Inventario {
   escolaId  String   @unique
   escola    Escola   @relation(fields: [escolaId], references: [id], onDelete: Cascade)
   status    String   // CONCLUIDO, EM_ANDAMENTO, NAO_REALIZADO, NAO_INFORMADO
+  tecnico          String?
+  chamadoProtocolo String?
+  realizadoEm      DateTime?
+  origem           String    @default("PLANILHA") // PLANILHA | PORTAL
+  atualizadoPor    String?
   updatedAt DateTime @updatedAt
 
   @@index([status])

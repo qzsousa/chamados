@@ -1085,13 +1085,22 @@ export const InventarioSchema = z.object({
   escolaId: z.string().cuid(),
   escola: EscolaSchema,
   status: InventarioStatusSchema,
+  tecnico: z.string().nullable(),
+  chamadoProtocolo: z.string().nullable(),
+  realizadoEm: z.string().datetime().nullable(),
+  /** PLANILHA = veio da sincronização; PORTAL = lançado na aba de inventário (a sincronização não sobrescreve). */
+  origem: z.enum(['PLANILHA', 'PORTAL']),
+  atualizadoPor: z.string().nullable(),
   updatedAt: z.string().datetime()
 })
 
 export type Inventario = z.infer<typeof InventarioSchema>
 
 export const InventarioUpdateSchema = z.object({
-  status: InventarioStatusSchema
+  status: InventarioStatusSchema,
+  tecnico: z.string().trim().max(120).nullable().optional(),
+  chamadoProtocolo: z.string().trim().max(40).nullable().optional(),
+  realizadoEm: z.string().date().nullable().optional()
 })
 
 export type InventarioUpdate = z.infer<typeof InventarioUpdateSchema>
