@@ -64,7 +64,7 @@ export async function runMigration() {
   console.log('✅ Migração concluída!')
 }
 
-// Sincroniza apenas escolas + inventário (leve, reutilizável para agendamentos)
+// Sincroniza apenas as escolas. O status do inventário é lançado pela aba de inventário do portal.
 export async function syncInventario(): Promise<{ ok: boolean; motivo?: string }> {
   const serviceAccountJson = await getServiceAccountJson()
   const sheetsId = process.env.GOOGLE_INVENTARIO_SHEETS_ID || process.env.GOOGLE_SHEETS_ID
@@ -77,7 +77,6 @@ export async function syncInventario(): Promise<{ ok: boolean; motivo?: string }
 
   const sheets = await getSheetsClient({ serviceAccountJson, sheetsId })
   await migrateEscolas()
-  await migrateInventario(sheets)
   console.log('✅ [inventario:sync] concluído.')
   return { ok: true }
 }
