@@ -395,7 +395,11 @@ describe('Chamados Routes', () => {
 
       expect(where).not.toHaveProperty('categoriaChave')
       expect(where).not.toHaveProperty('AND')
-      expect(prisma.usuario.findMany).not.toHaveBeenCalled()
+      // A única consulta a usuários é a do técnico da escola (issue #7), não a
+      // do filtro por responsável.
+      for (const [args] of vi.mocked(prisma.usuario.findMany).mock.calls) {
+        expect((args as any)?.where).not.toHaveProperty('nome')
+      }
     })
   })
 

@@ -11,6 +11,7 @@ import { notificarChamadoStatusAlterado, notificarChamadoCriado } from '../servi
 import { notificarAdmins, notificarUnidade, notificarTecnicoResponsavel } from '../services/notificacoes'
 import { encaminharChamado, tecnicosDaUnidade, destinoWhere } from '../services/encaminhamento'
 import { filtroUnidadesDoUsuario, usuarioAtendeUnidade } from '../services/unidades'
+import { carregarTecnicosCadastro, tecnicoDaEscolaNoCadastro } from '../services/tecnicoEscola'
 import { casaComEscopo, categoriaExigeLiberacao, clauseDeEscopo, liberouCategoria, temEscopo } from '../services/escopo'
 import { salvarAnexo, salvarAnexoComPath } from '../services/anexos'
 import { normalizarTipoLegado } from '../services/tipoLegado'
@@ -841,7 +842,9 @@ export async function criarChamadoPublic(req: Request, res: Response) {
     const tipo = legado?.tipo ?? tipoDerivado
     const categoriaChave = data.categoriaChave || legado?.categoriaChave || null
 
-    const tecnicoSetor = getTecnicoSetor(data.unidade)
+    // Técnico da escola: cadastro de usuários primeiro, lista fixa como reserva.
+    const tecnicoSetor =
+      tecnicoDaEscolaNoCadastro(data.unidade, await carregarTecnicosCadastro()) || getTecnicoSetor(data.unidade)
     const inventarioStatus = await getInventarioStatus(data.unidade)
 
     // Protocolo é sequencial por dia; duas requisições simultâneas podem gerar o
@@ -1075,12 +1078,15 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res) => {
       })
     ])
 
-    // Garante que toda escola tenha técnico exibido, mesmo em chamados antigos
-    // que foram gravados com `tecnicoSetor` vazio (escola combinada ou mapa
-    // incompleto na época da abertura).
+    // Técnico da escola vem do cadastro de usuários (issue #7): o valor gravado
+    // na abertura fica velho a cada troca de técnico. Sem ninguém no cadastro,
+    // vale o gravado e, por último, a lista fixa (chamados antigos com
+    // `tecnicoSetor` vazio — escola combinada ou mapa incompleto na época).
+    const tecnicosCadastro = await carregarTecnicosCadastro()
     const dataComTecnico = data.map((c: any) => ({
       ...c,
-      tecnicoSetor: c.tecnicoSetor || getTecnicoSetor(c.unidade) || null,
+      tecnicoSetor:
+        tecnicoDaEscolaNoCadastro(c.unidade, tecnicosCadastro) || c.tecnicoSetor || getTecnicoSetor(c.unidade) || null,
     }))
 
     return res.json({
@@ -1276,7 +1282,14 @@ router.get('/:id', authMiddleware, async (req: AuthenticatedRequest, res) => {
     }
 
     const chamadoComTecnico = chamado
-      ? { ...chamado, tecnicoSetor: chamado.tecnicoSetor || getTecnicoSetor(chamado.unidade) || null }
+      ? {
+          ...chamado,
+          tecnicoSetor:
+            tecnicoDaEscolaNoCadastro(chamado.unidade, await carregarTecnicosCadastro()) ||
+            chamado.tecnicoSetor ||
+            getTecnicoSetor(chamado.unidade) ||
+            null,
+        }
       : chamado
     return res.json(chamadoComTecnico)
   } catch (err) {
