@@ -64,7 +64,7 @@ export async function runMigration() {
   console.log('✅ Migração concluída!')
 }
 
-// Sincroniza apenas escolas + inventário (leve, reutilizável para agendamentos)
+// Sincroniza apenas as escolas. O status do inventário é lançado pela aba de inventário do portal.
 export async function syncInventario(): Promise<{ ok: boolean; motivo?: string }> {
   const serviceAccountJson = await getServiceAccountJson()
   const sheetsId = process.env.GOOGLE_INVENTARIO_SHEETS_ID || process.env.GOOGLE_SHEETS_ID
@@ -77,7 +77,6 @@ export async function syncInventario(): Promise<{ ok: boolean; motivo?: string }
 
   const sheets = await getSheetsClient({ serviceAccountJson, sheetsId })
   await migrateEscolas()
-  await migrateInventario(sheets)
   console.log('✅ [inventario:sync] concluído.')
   return { ok: true }
 }
@@ -220,6 +219,11 @@ export async function migrateInventario(sheets: any) {
     for (const c of chaves) if (!escolasMap.has(c)) escolasMap.set(c, e.id)
   }
 
+  // O que foi lançado pela aba de inventário do portal prevalece sobre a planilha.
+  const lancadosNoPortal = new Set(
+    (await prisma.inventario.findMany({ where: { origem: 'PORTAL' }, select: { escolaId: true } })).map(i => i.escolaId)
+  )
+
   let atualizados = 0
   for (const row of rows.slice(1)) {
     const escolaNome = String(row[idxEscola] || '').trim()
@@ -239,7 +243,7 @@ export async function migrateInventario(sheets: any) {
       if (escolasMap.has(c)) { escolaId = escolasMap.get(c)!; break }
     }
 
-    if (!escolaId) continue
+    if (!escolaId || lancadosNoPortal.has(escolaId)) continue
 
     await prisma.inventario.upsert({
       where: { escolaId },

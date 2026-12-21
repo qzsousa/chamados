@@ -1,8 +1,7 @@
 import { Router, Response } from 'express'
 import { prisma } from '../config/prisma'
 import { authMiddleware, AuthenticatedRequest, requireRole } from '../middleware/auth'
-import { InventarioSchema, InventarioUpdateSchema } from '@shared/api'
-import { ZodError } from 'zod'
+import { InventarioUpdateSchema } from '@shared/api'
 import { isZodError } from '../utils/zodError'
 import { syncInventario } from '../services/migration'
 
@@ -33,6 +32,27 @@ router.get('/', authMiddleware, async (_req: AuthenticatedRequest, res) => {
   }
 })
 
+router.get('/mapa', authMiddleware, async (_req: AuthenticatedRequest, res) => {
+  const escolas = await prisma.escola.findMany({
+    include: { inventario: true },
+    orderBy: { nome: 'asc' }
+  })
+  return res.json(escolas.map(e => ({
+    escolaId: e.id,
+    escola: e.nome,
+    tecnicoEscola: e.tecnico,
+    latitude: e.latitude,
+    longitude: e.longitude,
+    status: e.inventario?.status ?? 'NAO_INFORMADO',
+    tecnico: e.inventario?.tecnico ?? null,
+    chamadoProtocolo: e.inventario?.chamadoProtocolo ?? null,
+    realizadoEm: e.inventario?.realizadoEm ?? null,
+    origem: e.inventario?.origem ?? null,
+    atualizadoPor: e.inventario?.atualizadoPor ?? null,
+    updatedAt: e.inventario?.updatedAt ?? null
+  })))
+})
+
 router.get('/:escolaId', authMiddleware, async (req: AuthenticatedRequest, res) => {
   try {
     const inventario = await prisma.inventario.findUnique({
@@ -50,17 +70,28 @@ router.get('/:escolaId', authMiddleware, async (req: AuthenticatedRequest, res) 
   }
 })
 
-router.patch('/:escolaId', authMiddleware, requireRole('ADMIN'), async (req: AuthenticatedRequest, res) => {
+router.patch('/:escolaId', authMiddleware, requireRole('ADMIN', 'TECNICO'), async (req: AuthenticatedRequest, res) => {
   try {
     const data = InventarioUpdateSchema.parse(req.body)
 
+    const escola = await prisma.escola.findUnique({ where: { id: req.params.escolaId }, select: { id: true } })
+    if (!escola) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Escola não encontrada' })
+    }
+
+    const campos = {
+      status: data.status,
+      tecnico: data.tecnico || null,
+      chamadoProtocolo: data.chamadoProtocolo || null,
+      realizadoEm: data.realizadoEm ? new Date(`${data.realizadoEm}T12:00:00.000Z`) : null,
+      origem: 'PORTAL',
+      atualizadoPor: req.userRecord?.nome ?? null
+    }
+
     const inventario = await prisma.inventario.upsert({
       where: { escolaId: req.params.escolaId },
-      update: { status: data.status },
-      create: {
-        escolaId: req.params.escolaId,
-        status: data.status
-      },
+      update: campos,
+      create: { escolaId: req.params.escolaId, ...campos },
       include: { escola: true }
     })
 
