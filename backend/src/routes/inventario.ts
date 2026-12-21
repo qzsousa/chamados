@@ -70,7 +70,7 @@ router.get('/:escolaId', authMiddleware, async (req: AuthenticatedRequest, res) 
   }
 })
 
-router.patch('/:escolaId', authMiddleware, requireRole('ADMIN', 'TECNICO'), async (req: AuthenticatedRequest, res) => {
+router.patch('/:escolaId', authMiddleware, requireRole('ADMIN'), async (req: AuthenticatedRequest, res) => {
   try {
     const data = InventarioUpdateSchema.parse(req.body)
 
