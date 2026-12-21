@@ -13,6 +13,7 @@
  */
 const PREFIXOS_LEGADOS: Array<{ prefixo: RegExp; chave: string; nome: string }> = [
   { prefixo: /^sistema\s+-\s+/i, chave: 'sistemas', nome: 'Sistemas' },
+  { prefixo: /^equip\.\s*-\s+/i, chave: 'equipamento', nome: 'Equipamento' },
 ]
 
 const LIMITE_TIPO = 100
