@@ -149,15 +149,15 @@ describe('Inventario Routes', () => {
       }))
     })
 
-    it('permite que o TECNICO lance o inventario', async () => {
+    it('recusa TECNICO, que so visualiza o inventario', async () => {
       ;(globalThis as any).__nivelTeste = 'TECNICO'
-      vi.mocked(prisma.escola.findUnique).mockResolvedValue({ id: 'escola-1' } as any)
-      vi.mocked(prisma.inventario.upsert).mockResolvedValue({ id: '1', escolaId: 'escola-1', status: 'CONCLUIDO' } as any)
+      vi.mocked(prisma.inventario.upsert).mockClear()
 
       const res = await request(app).patch('/api/inventario/escola-1').send({ status: 'CONCLUIDO' })
 
       ;(globalThis as any).__nivelTeste = undefined
-      expect(res.status).toBe(200)
+      expect(res.status).toBe(403)
+      expect(prisma.inventario.upsert).not.toHaveBeenCalled()
     })
 
     it('recusa GESTOR', async () => {
